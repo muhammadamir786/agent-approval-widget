@@ -1,0 +1,9 @@
+node_modules/
+dist/
+android/build/
+
+# The Android signing key. Never publish it.
+android/signing/
+*.p12
+*.jks
+*.keystore

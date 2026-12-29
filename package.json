@@ -1,0 +1,75 @@
+{
+  "name": "agent-approval-widget",
+  "productName": "Agent Approval Widget",
+  "version": "0.4.0",
+  "private": true,
+  "description": "See what your coding agent is doing and answer its approvals from a floating widget or your phone. Works with the Kiro IDE.",
+  "license": "MIT",
+  "author": "Agent Approval Widget contributors",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/widget.test.js test/phone.test.js",
+    "smoke": "node test/smoke.js",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.agentapproval.desktop",
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "ui/**",
+      "assets/**"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "resetAdHocDarwinSignature": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Agent-Approval-Widget-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Agent-Approval-Widget-${version}-${arch}.${ext}",
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "LSUIElement": true
+      }
+    }
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4",
+    "selfsigned": "^5.5.0"
+  }
+}

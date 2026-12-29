@@ -1,0 +1,35 @@
+# Tests and packages the widget on real Windows and Mac machines.
+name: Build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx install-electron
+      - run: npm test
+      - run: npm run dist
+      - name: Run the packaged app
+        run: npm run smoke -- packaged
+        timeout-minutes: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent-Approval-Widget-${{ runner.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+          if-no-files-found: error

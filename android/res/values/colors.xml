@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#FFFFFF</color>
+    <color name="box">#F3F3F1</color>
+    <color name="text">#1B1B19</color>
+    <color name="soft">#62625D</color>
+    <color name="line">#DEDEDA</color>
+    <color name="blue">#1F62C0</color>
+    <color name="on_blue">#FFFFFF</color>
+    <color name="amber">#9A5B00</color>
+    <color name="red">#B3261E</color>
+    <color name="green">#2B7A3D</color>
+</resources>
