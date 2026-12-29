@@ -27,6 +27,9 @@ function screenWatcher(pid) {
   const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
     Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class W {
       delegate bool P(IntPtr h, IntPtr l);
+      [StructLayout(LayoutKind.Sequential)] struct LI { public uint s; public uint t; }
+      [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LI i);
+      static string Input() { var i = new LI(); i.s = 8; GetLastInputInfo(ref i); return " focused, last mouse or keyboard use " + (Environment.TickCount - (int)i.t) + " ms ago"; }
       [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
       [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
       [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -34,7 +37,7 @@ function screenWatcher(pid) {
       [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
       public static string Look(uint pid) { bool on = false; uint q;
         EnumWindows((h, l) => { GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h)) { var s = new StringBuilder(200); GetWindowText(h, s, 200); if (s.ToString() == "Agent Approval Widget") on = true; } return true; }, IntPtr.Zero);
-        GetWindowThreadProcessId(GetForegroundWindow(), out q); return (on ? "visible" : "hidden") + (q == pid ? " focused" : ""); } }'
+        GetWindowThreadProcessId(GetForegroundWindow(), out q); return (on ? "visible" : "hidden") + (q == pid ? Input() : ""); } }'
     while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine([W]::Look(${pid})) }`]);
   let got = null;
   ps.stdout.on('data', (d) => { got?.(String(d).trim()); });
@@ -45,7 +48,7 @@ function screenWatcher(pid) {
       let is = '';
       for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(150)) {
         is = await look();
-        assert.ok(!is.includes('focused'), `${why}: it must not take the keyboard`);
+        assert.ok(!is.includes('focused'), `${why}: it must not take the keyboard (${is}). Did you click it during the test?`);
         if (is === want) { console.log(`ok  ${want}: ${why}`); return; }
       }
       throw new Error(`${why}: wanted ${want}, but it is ${is}`);
@@ -68,9 +71,17 @@ function screenWatcher(pid) {
   fs.writeFileSync(path.join(session, 'session.json'), JSON.stringify({ title: 'Fix login bug', workspacePaths: [path.join(root, 'my-shop')], createdAt: new Date().toISOString() }));
   const record = (type, more) => fs.appendFileSync(path.join(session, 'messages.jsonl'), `${JSON.stringify({ timestamp: new Date().toISOString(), payload: { type, ...more } })}\n`);
 
+  // Stands in for GitHub, so the test never contacts it.
+  let asked = 0;
+  const releases = require('http').createServer((_req, res) => {
+    asked += 1;
+    res.end(JSON.stringify([{ tag_name: 'v99.0.0', draft: false, assets: [{ name: 'a.exe', state: 'uploaded' }, { name: 'a.dmg', state: 'uploaded' }] }]));
+  });
+  await new Promise((r) => releases.listen(0, '127.0.0.1', r));
+
   const [exe, args] = program();
   let errors = '';
-  const child = spawn(exe, [...args, `--remote-debugging-port=${PORT}`], { env: { ...process.env, AGENT_APPROVAL_HOME: home, AGENT_APPROVAL_KIRO: kiro, AGENT_APPROVAL_LOGS: logs, AGENT_APPROVAL_PHONE_PORT: String(PHONE_PORT) } });
+  const child = spawn(exe, [...args, `--remote-debugging-port=${PORT}`], { env: { ...process.env, AGENT_APPROVAL_HOME: home, AGENT_APPROVAL_KIRO: kiro, AGENT_APPROVAL_LOGS: logs, AGENT_APPROVAL_PHONE_PORT: String(PHONE_PORT), AGENT_APPROVAL_UPDATES: `http://127.0.0.1:${releases.address().port}/` } });
   const onScreen = screenWatcher(child.pid);
   child.stderr.on('data', (d) => { errors += d; });
   child.on('error', (e) => { errors += e; });
@@ -113,6 +124,7 @@ function screenWatcher(pid) {
     const press = async (label) => { await wait(700); await js(`[...document.querySelectorAll('.buttons button')].find((b) => b.textContent === '${label}').click()`); };
 
     await shows('1-idle', 'Kiro is idle', 'my-shop, Fix login bug');
+    await shows('9-new-version', 'Version 99.0.0 is available', `You have ${require('../package.json').version}`, 'Get it');
     await onScreen.expect('visible', 'just started', 20);
     await onScreen.expect('hidden', 'Kiro is idle', 20);
     record('turn_start');
@@ -121,6 +133,7 @@ function screenWatcher(pid) {
     await shows('2-working', 'Editing auth.ts');
     let answer = hook();
     await shows('3-approval', 'Kiro wants to run a command', 'npm test', 'Run the tests');
+    assert.ok(!(await js('root.innerText')).includes('99.0.0'), 'no version notice next to an approval');
     await press('Approve');
     assert.deepEqual(await answer, { code: 0, out: '{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}' });
     answer = hook();
@@ -173,6 +186,13 @@ function screenWatcher(pid) {
     await onScreen.expect('hidden', 'answered, and Kiro is idle', 20);
     record('turn_start');
     await onScreen.expect('visible', 'the next message');
+    await shows('9-new-version-again', 'Version 99.0.0 is available');
+    await js(`document.querySelector('[aria-label="Close until the next version"]').click()`);
+    for (let i = 0; i < 30 && (await js('root.innerText')).includes('99.0.0'); i++) await wait(100);
+    assert.ok(!(await js('root.innerText')).includes('99.0.0'), 'the notice closes');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).skipVersion, '99.0.0');
+    assert.equal(asked, 1);
+    console.log('ok  the version notice closes and stays closed');
     record('turn_end', { stopReason: 'cancelled' });
     await onScreen.expect('hidden', 'the turn was cancelled');
     assert.deepEqual(thrown, []);

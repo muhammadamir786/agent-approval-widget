@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('widget', {
   connect: () => ipcRenderer.send('connect'),
   pair: (ok) => ipcRenderer.send('pair', ok === true),
   network: () => ipcRenderer.send('network'),
+  update: (get) => ipcRenderer.send('update', get === true),
   menu: () => ipcRenderer.send('menu'),
 });

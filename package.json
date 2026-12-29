@@ -1,7 +1,7 @@
 {
   "name": "agent-approval-widget",
   "productName": "Agent Approval Widget",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "See what your coding agent is doing and answer its approvals from a floating widget or your phone. Works with the Kiro IDE.",
   "license": "MIT",
@@ -9,7 +9,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/widget.test.js test/phone.test.js test/visibility.test.js",
+    "test": "node --test test/widget.test.js test/phone.test.js test/visibility.test.js test/updates.test.js",
     "smoke": "node test/smoke.js",
     "dist": "electron-builder --publish never"
   },

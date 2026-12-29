@@ -14,6 +14,7 @@ const ICONS = {
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM10 10l4 4M14 10l-4 4',
   out: 'M11 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-5M13 11l7-7M15 4h5v5',
   phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+  down: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   right: 'M9 6l6 6-6 6', left: 'M15 6l-6 6 6 6', close: 'M6 6l12 12M18 6L6 18', menu: 'M5 7h14M5 12h14M5 17h14',
 };
 
@@ -126,6 +127,12 @@ function noticeCard(n) {
   return el('div', 'card notice', row(ic, color, n.title, n.text, x));
 }
 
+function updateCard(u) {
+  return el('div', 'card notice', row('down', 'blue', `Version ${u.version} is available`, `You have ${u.current}`,
+    button('small-button', 'Get it', () => window.widget.update(true)),
+    button('icon', 'Close until the next version', () => window.widget.update(false), icon('close'))));
+}
+
 function pairCard(p) {
   const cancel = button('icon', 'Cancel', () => window.widget.pair(false), icon('close'));
   if (p.state === 'confirm') {
@@ -160,7 +167,10 @@ function draw() {
   if (pairing) kids.push(pairCard(pairing));
   if (one) kids.push(approvalCard(one, approvals.length > 1));
   else if (approvals.length) kids.push(listCard(approvals));
-  else kids.push(mainCard(main));
+  else {
+    kids.push(mainCard(main));
+    if (view.update && !pairing) kids.push(updateCard(view.update));
+  }
 
   const key = (pairing ? pairing.state + pairing.code : '') + (one ? one.id : approvals.length ? 'list' : main.kind);
   if (key !== shown) armedAt = Date.now() + 600;
@@ -198,7 +208,7 @@ function chime() {
 let last = '';
 window.widget.onView((v) => {
   // While you are answering, background status must not redraw the buttons.
-  const text = JSON.stringify(v.approvals.length ? { ...v, main: null } : v);
+  const text = JSON.stringify(v.approvals.length ? { ...v, main: null, update: null, working: null } : v);
   if (text === last) return;
   last = text;
   view = v;

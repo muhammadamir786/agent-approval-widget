@@ -46,7 +46,8 @@ If the phone cannot connect, check that Windows Firewall allows Agent Approval W
 ## Security
 
 - An approval can only come from the widget window or from a phone you paired.
-- Nothing is sent to an outside service. Status and requests go only to phones you paired.
+- Your chats, commands and approvals are never sent to an outside service. They go only to phones you paired.
+- Once a day, and when it starts, the widget asks GitHub for the list of versions on this project's Releases page. GitHub sees your IP address, as with any visit, but nothing about you or your work is sent. Turn this off with **Check for new versions** in the menu. It never downloads or installs anything by itself.
 - The phone connects straight to the computer over TLS, on port 47616 (TCP, and UDP to find the computer again). It accepts only the certificate whose fingerprint was in the code you scanned.
 - The code works once, for five minutes, and you still have to confirm the phone on the computer.
 - The computer listens for phones only while one is paired or being paired. Remove a phone under **Phones** in the menu.

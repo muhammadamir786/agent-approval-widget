@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, dialog, shell, ipcMain, screen, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, shell, ipcMain, screen, nativeImage, net } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -9,6 +9,7 @@ const { sessionWatcher } = require('./lib/sessions');
 const { kiroLog } = require('./lib/kiroLog');
 const { Phone } = require('./lib/phone');
 const { Visibility } = require('./lib/visibility');
+const { Updates, page } = require('./lib/updates');
 
 const HOME = process.env.AGENT_APPROVAL_HOME || path.join(os.homedir(), '.agent-approval-widget');
 const KIRO = process.env.AGENT_APPROVAL_KIRO || path.join(os.homedir(), '.kiro');
@@ -20,13 +21,18 @@ const GAP = 12;
 fs.mkdirSync(HOME, { recursive: true, mode: 0o700 });
 app.setPath('userData', path.join(HOME, 'electron'));
 
-let config = { connected: true, muted: false, spot: null };
+let config = { connected: true, muted: false, spot: null, checkUpdates: true, skipVersion: '' };
 try { config = { ...config, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch { /* first run */ }
 const save = () => fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2));
 
 const store = new Store();
 const phone = new Phone(store, HOME, { port: Number(process.env.AGENT_APPROVAL_PHONE_PORT) || undefined });
 const visibility = new Visibility();
+const updates = new Updates({
+  current: app.getVersion(), url: process.env.AGENT_APPROVAL_UPDATES || undefined,
+  fetch: (url, options) => net.fetch(url, options),
+  onFound: () => { updateMenu(); push(); },
+});
 let win, tray, bridge;
 let ready = false, showing = null;
 let height = 80;
@@ -59,7 +65,7 @@ function remember() {
 let sent = '';
 function push(force) {
   if (!win || win.isDestroyed()) return;
-  const view = { ...store.view(), muted: config.muted, connected: config.connected, phone: phone.view() };
+  const view = { ...store.view(), muted: config.muted, connected: config.connected, phone: phone.view(), update: update() };
   const text = JSON.stringify(view);
   if (text !== sent || force === true) {
     sent = text;
@@ -81,6 +87,10 @@ function hide() {
   showing = null;
   if (win.isVisible()) win.hide();
 }
+
+// A newer version, unless you closed the notice for it. It never opens the widget
+// by itself; you see it the next time the widget is up, and in the tray menu.
+const update = () => (updates.found && updates.found !== config.skipVersion ? { version: updates.found, current: app.getVersion() } : null);
 
 // Showing and hiding it yourself, from the tray.
 function open() { visibility.open(store.view()); show(); }
@@ -107,6 +117,7 @@ function createWindow() {
 
 function updateMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
+    ...(updates.found ? [{ label: `Get version ${updates.found}…`, click: getUpdate }, { type: 'separator' }] : []),
     { label: 'Show or hide the widget', click: toggle },
     { label: 'Move back to the corner', click: () => { config.spot = null; save(); place(); open(); } },
     { type: 'separator' },
@@ -121,10 +132,16 @@ function updateMenu() {
       label: MAC ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin,
       click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked }),
     }] : []),
+    {
+      label: 'Check for new versions', type: 'checkbox', checked: config.checkUpdates,
+      click: (i) => { config.checkUpdates = i.checked; save(); if (i.checked) updates.start(); else updates.stop(); updateMenu(); push(); },
+    },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
 }
+
+function getUpdate() { if (updates.found) shell.openExternal(page(updates.found)); }
 
 async function connectPhone() {
   try { await phone.startPairing(); } catch (e) { dialog.showErrorBox('Could not get ready for a phone', e.code === 'EADDRINUSE' ? 'Another program is using the port the widget needs.' : String(e.message)); }
@@ -150,6 +167,10 @@ else {
     ipcMain.on('connect', () => setConnected(true));
     ipcMain.on('network', () => { if (process.platform === 'win32') shell.openExternal('ms-settings:network-status'); });
     ipcMain.on('pair', (_e, ok) => { if (ok === true) phone.confirmPairing(); else phone.cancelPairing(); });
+    ipcMain.on('update', (_e, get) => {
+      if (get === true) getUpdate();
+      else { config.skipVersion = updates.found; save(); push(); }
+    });
     ipcMain.on('menu', () => tray.popUpContextMenu());
     ipcMain.on('height', (_e, h) => {
       if (!Number.isFinite(h) || h < 20 || Math.ceil(h) === height) return;
@@ -187,5 +208,6 @@ else {
     };
     look();
     setInterval(look, 1000);
+    if (config.checkUpdates) updates.start();
   });
 }
