@@ -8,6 +8,7 @@ const { connect, disconnect, removeFromProject } = require('./lib/connect');
 const { sessionWatcher } = require('./lib/sessions');
 const { kiroLog } = require('./lib/kiroLog');
 const { Phone } = require('./lib/phone');
+const { Visibility } = require('./lib/visibility');
 
 const HOME = process.env.AGENT_APPROVAL_HOME || path.join(os.homedir(), '.agent-approval-widget');
 const KIRO = process.env.AGENT_APPROVAL_KIRO || path.join(os.homedir(), '.kiro');
@@ -25,7 +26,9 @@ const save = () => fs.writeFileSync(CONFIG, JSON.stringify(config, null, 2));
 
 const store = new Store();
 const phone = new Phone(store, HOME, { port: Number(process.env.AGENT_APPROVAL_PHONE_PORT) || undefined });
+const visibility = new Visibility();
 let win, tray, bridge;
+let ready = false, showing = null;
 let height = 80;
 
 // The widget hangs from its bottom edge in the lower half of the screen, so it
@@ -58,12 +61,30 @@ function push(force) {
   if (!win || win.isDestroyed()) return;
   const view = { ...store.view(), muted: config.muted, connected: config.connected, phone: phone.view() };
   const text = JSON.stringify(view);
-  if (text === sent && force !== true) return;
-  sent = text;
-  win.webContents.send('view', view);
-  // Come back if hidden, but never take the keyboard from what you are doing.
-  if ((view.approvals.length || view.phone.pairing) && !win.isVisible()) win.showInactive();
+  if (text !== sent || force === true) {
+    sent = text;
+    win.webContents.send('view', view);
+  }
+  const change = visibility.next(view);
+  if (change === 'show') show();
+  else if (change === 'hide') hide();
 }
+
+// Never takes the keyboard from what you are doing. The short wait lets the
+// window draw its new contents first.
+function show() {
+  if (!ready || win.isVisible() || showing) return;
+  showing = setTimeout(() => { showing = null; if (win.isDestroyed()) return; place(); win.showInactive(); }, 60);
+}
+function hide() {
+  clearTimeout(showing);
+  showing = null;
+  if (win.isVisible()) win.hide();
+}
+
+// Showing and hiding it yourself, from the tray.
+function open() { visibility.open(store.view()); show(); }
+function toggle() { if (win.isVisible()) { visibility.close(); hide(); } else open(); }
 
 function createWindow() {
   win = new BrowserWindow({
@@ -81,13 +102,13 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.on('moved', remember);
-  win.once('ready-to-show', () => { place(); win.showInactive(); });
+  win.once('ready-to-show', () => { ready = true; show(); });
 }
 
 function updateMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Show or hide the widget', click: toggle },
-    { label: 'Move back to the corner', click: () => { config.spot = null; save(); place(); win.showInactive(); } },
+    { label: 'Move back to the corner', click: () => { config.spot = null; save(); place(); open(); } },
     { type: 'separator' },
     { label: 'Answer Kiro approvals here', type: 'checkbox', checked: config.connected, click: (i) => setConnected(i.checked) },
     { label: 'Connect a phone…', click: connectPhone },
@@ -105,8 +126,6 @@ function updateMenu() {
   ]));
 }
 
-function toggle() { if (win.isVisible()) win.hide(); else { place(); win.showInactive(); } }
-
 async function connectPhone() {
   try { await phone.startPairing(); } catch (e) { dialog.showErrorBox('Could not get ready for a phone', e.code === 'EADDRINUSE' ? 'Another program is using the port the widget needs.' : String(e.message)); }
 }
@@ -119,7 +138,7 @@ function setConnected(on) {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (win) { place(); win.showInactive(); } });
+  app.on('second-instance', () => { if (win) open(); });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => { bridge?.close(); phone.stop(); });
 

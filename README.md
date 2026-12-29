@@ -36,6 +36,7 @@ If the phone cannot connect, check that Windows Firewall allows Agent Approval W
 
 ## How it works
 
+- The widget appears when Kiro starts working on a message or needs you, and hides again about 10 seconds after Kiro finishes. You can always open it from its tray icon.
 - On start, the widget adds one hook file, `~/.kiro/hooks/agent-approval-widget.json`. Kiro runs it before showing an approval prompt, in every project you trust.
 - The hook uses `curl` to ask the widget, on a port only this computer can reach.
 - If you do not answer within 59 minutes, or the widget is closed, Kiro shows its normal prompt. No answer never counts as approval.

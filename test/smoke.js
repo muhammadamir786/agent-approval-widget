@@ -21,6 +21,38 @@ function program() {
   return [path.join(dist, process.arch === 'arm64' ? 'mac-arm64' : 'mac', 'Agent Approval Widget.app', 'Contents', 'MacOS', 'Agent Approval Widget'), []];
 }
 
+// Asks Windows whether the widget is on screen, and whether it has the keyboard.
+function screenWatcher(pid) {
+  if (process.platform !== 'win32') return { expect: async () => {}, stop: () => {} };
+  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+    Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class W {
+      delegate bool P(IntPtr h, IntPtr l);
+      [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+      [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+      [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+      [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+      [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+      public static string Look(uint pid) { bool on = false; uint q;
+        EnumWindows((h, l) => { GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h)) { var s = new StringBuilder(200); GetWindowText(h, s, 200); if (s.ToString() == "Agent Approval Widget") on = true; } return true; }, IntPtr.Zero);
+        GetWindowThreadProcessId(GetForegroundWindow(), out q); return (on ? "visible" : "hidden") + (q == pid ? " focused" : ""); } }'
+    while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine([W]::Look(${pid})) }`]);
+  let got = null;
+  ps.stdout.on('data', (d) => { got?.(String(d).trim()); });
+  const look = () => new Promise((r) => { got = r; ps.stdin.write('\n'); });
+  return {
+    stop: () => ps.kill(),
+    expect: async (want, why, seconds = 5) => {
+      let is = '';
+      for (const end = Date.now() + seconds * 1000; Date.now() < end; await wait(150)) {
+        is = await look();
+        assert.ok(!is.includes('focused'), `${why}: it must not take the keyboard`);
+        if (is === want) { console.log(`ok  ${want}: ${why}`); return; }
+      }
+      throw new Error(`${why}: wanted ${want}, but it is ${is}`);
+    },
+  };
+}
+
 (async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent approval '));
   const [home, kiro, logs] = ['home', 'kiro', 'logs'].map((d) => path.join(root, d));
@@ -39,6 +71,7 @@ function program() {
   const [exe, args] = program();
   let errors = '';
   const child = spawn(exe, [...args, `--remote-debugging-port=${PORT}`], { env: { ...process.env, AGENT_APPROVAL_HOME: home, AGENT_APPROVAL_KIRO: kiro, AGENT_APPROVAL_LOGS: logs, AGENT_APPROVAL_PHONE_PORT: String(PHONE_PORT) } });
+  const onScreen = screenWatcher(child.pid);
   child.stderr.on('data', (d) => { errors += d; });
   child.on('error', (e) => { errors += e; });
   try {
@@ -80,7 +113,10 @@ function program() {
     const press = async (label) => { await wait(700); await js(`[...document.querySelectorAll('.buttons button')].find((b) => b.textContent === '${label}').click()`); };
 
     await shows('1-idle', 'Kiro is idle', 'my-shop, Fix login bug');
+    await onScreen.expect('visible', 'just started', 20);
+    await onScreen.expect('hidden', 'Kiro is idle', 20);
     record('turn_start');
+    await onScreen.expect('visible', 'a chat started');
     record('tool_call', { toolCallId: '1', toolName: 'str_replace', args: { path: 'src/auth.ts' } });
     await shows('2-working', 'Editing auth.ts');
     let answer = hook();
@@ -127,7 +163,20 @@ function program() {
     await shows('6-in-kiro', 'Answer this one in Kiro', 'npm run build');
     record('turn_end', { stopReason: 'end_turn' });
     await shows('5-finished', 'Kiro finished its turn', '1 file changed, 3 approvals');
+    await onScreen.expect('visible', 'the turn just finished');
+    await onScreen.expect('hidden', 'idle again', 20);
+    answer = hook();
+    await onScreen.expect('visible', 'an approval while hidden');
+    await shows('3-approval-while-idle', 'npm test');
+    await press('Approve');
+    assert.match((await answer).out, /"behavior":"allow"/);
+    await onScreen.expect('hidden', 'answered, and Kiro is idle', 20);
+    record('turn_start');
+    await onScreen.expect('visible', 'the next message');
+    record('turn_end', { stopReason: 'cancelled' });
+    await onScreen.expect('hidden', 'the turn was cancelled');
     assert.deepEqual(thrown, []);
+    onScreen.stop();
 
     child.kill();
     await new Promise((r) => { child.on('close', r); setTimeout(r, 5000); });
@@ -137,6 +186,7 @@ function program() {
     process.exit(0);
   } catch (e) {
     console.error(e, errors);
+    onScreen.stop();
     child.kill();
     process.exit(1);
   }
