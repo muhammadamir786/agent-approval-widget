@@ -8,6 +8,14 @@ It works with the [Kiro IDE](https://kiro.dev). Other agents are not supported y
 
 This is an unofficial project. It is not made or endorsed by Amazon Web Services or the Kiro team.
 
+## Download
+
+Get the Windows installer and the Android app from the [Releases page](https://github.com/muhammadamir786/agent-approval-widget/releases). These are early test versions.
+
+- **Windows:** the installer is not code-signed, so Windows may warn about an unknown publisher.
+- **Android:** the app is not on Google Play, so Android asks you to allow the install. It needs the widget running on a computer.
+- **Mac:** there is no download yet. You can [build it yourself](#develop).
+
 ## What works where
 
 | | Status |
@@ -20,7 +28,7 @@ You need Kiro 1.4.236 or later.
 
 ## Approve from your phone
 
-1. Install the phone app, then choose **Connect a phone** in the widget's menu.
+1. Install the phone app from the [Releases page](https://github.com/muhammadamir786/agent-approval-widget/releases), then choose **Connect a phone** in the widget's menu.
 2. Scan the code. Both devices must be on the same Wi-Fi.
 3. If both show the same number, confirm on the computer.
 
